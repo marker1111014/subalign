@@ -204,12 +204,12 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.rel.outputs.tag_name }}
-          name: "SubAlign ${{ steps.rel.outputs.tag_name }}"
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: "SubAlign ${{ steps.rel.outputs.tag }}"
           generate_release_notes: true
           files: release-assets/*
           body: |
-            ## SubAlign 影韻字幕校準 ${{ steps.rel.outputs.tag_name }}
+            ## SubAlign 影韻字幕校準 ${{ steps.rel.outputs.tag }}
 
             ### 下載與安裝說明
 
