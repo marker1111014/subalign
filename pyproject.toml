@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.21.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "subalign"
+version = "0.1.0"
+description = "Cross-platform subtitle timeline synchronization studio (model-free DSP VAD, embedded reference sub, optional Whisper AI, and interactive multi-anchor editor)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "SubAlign Contributors" }]
+keywords = ["subtitle", "srt", "ass", "sync", "alignment", "chinese", "ffmpeg", "whisper"]
+dependencies = [
+    "av>=13.0.0",
+    "fastapi>=0.115.0",
+    "numpy>=1.26.0",
+    "python-multipart>=0.0.9",
+    "uvicorn>=0.30.0",
+]
+
+[project.optional-dependencies]
+ai = [
+    "faster-whisper>=1.0.3",
+]
+desktop = [
+    "pywebview>=5.1",
+]
+dev = [
+    "httpx>=0.27.0",
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+subalign = "subalign.__main__:main"
+
+[project.gui-scripts]
+subalign-gui = "subalign.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["subalign"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

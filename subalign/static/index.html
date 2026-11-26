@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SubAlign 影韻字幕校準 — 電影中文字幕時間軸精準對齊工具</title>
+  <meta name="description" content="支援免模型音訊人聲偵測、影片內嵌字幕比對、本地 Whisper AI 語音錨點與即時波形多點微調的跨平台字幕時間軸校準工具。" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="3" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M6 15h6M14 15h4M6 11h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="17.5" cy="7.5" r="1.5" fill="#e0a33b"/>
+          </svg>
+          <span class="brand-name">SubAlign</span>
+          <span class="brand-sub">影韻字幕校準</span>
+        </div>
+
+        <div class="file-pills" id="file-pills">
+          <button type="button" class="file-pill" id="btn-pill-video" title="選擇或更換影片">
+            <span class="pill-label">影片</span>
+            <span class="pill-value" id="pill-video-name">未載入</span>
+          </button>
+          <button type="button" class="file-pill" id="btn-pill-sub" title="選擇或更換字幕">
+            <span class="pill-label">字幕</span>
+            <span class="pill-value" id="pill-sub-name">未載入</span>
+            <span class="pill-meta" id="pill-sub-meta"></span>
+          </button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-undo" disabled title="復原 (Ctrl+Z)">復原</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-redo" disabled title="重做 (Ctrl+Y)">重做</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-shortcuts" title="快捷鍵說明">快捷鍵</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-open-export" disabled>匯出校正字幕</button>
+      </div>
+    </header>
+
+    <!-- Initial / File Loader View (shown prominently when files aren't both loaded, or toggleable) -->
+    <section class="loader-stage" id="loader-stage">
+      <div class="loader-intro">
+        <h1>讓電影與中文字幕時間軸 100% 精準同步</h1>
+        <p>拖放影片與字幕檔案即可自動修復延遲、23.976/25fps 速度漂移、不同剪輯版本斷點，並提供即時波形試聽與多錨點鎖定。</p>
+      </div>
+
+      <div class="drop-grid">
+        <div class="drop-zone" id="drop-video" tabindex="0">
+          <div class="drop-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+              <rect x="2" y="5" width="20" height="14" rx="2.5" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M10 9.5l5 2.5-5 2.5v-5z" fill="currentColor"/>
+            </svg>
+          </div>
+          <div class="drop-title" id="drop-video-title">拖放影片檔案至此</div>
+          <div class="drop-hint">支援 MKV、MP4、AVI、MOV、TS、WEBM（大檔案建議用「瀏覽本機」零複製讀取）</div>
+          <div class="drop-actions">
+            <button type="button" class="btn btn-secondary" id="btn-browse-video">瀏覽本機影片</button>
+            <button type="button" class="btn btn-ghost" id="btn-os-video">系統對話框</button>
+          </div>
+          <div class="loaded-summary hidden" id="video-loaded-summary"></div>
+        </div>
+
+        <div class="drop-zone" id="drop-sub" tabindex="0">
+          <div class="drop-icon">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+              <path d="M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5v11a2.5 2.5 0 01-2.5 2.5h-11A2.5 2.5 0 014 17.5v-11z" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M7.5 10h9M7.5 14h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="drop-title" id="drop-sub-title">拖放中文字幕至此</div>
+          <div class="drop-hint">支援 SRT、ASS、SSA、VTT（自動辨識 UTF-8 / Big5 / GBK / UTF-16 編碼並完整保留特效）</div>
+          <div class="drop-actions">
+            <button type="button" class="btn btn-secondary" id="btn-browse-sub">瀏覽本機字幕</button>
+            <button type="button" class="btn btn-ghost" id="btn-os-sub">系統對話框</button>
+            <input type="file" id="input-sub-file" accept=".srt,.ass,.ssa,.vtt" class="hidden" />
+            <input type="file" id="input-video-file" accept=".mkv,.mp4,.avi,.mov,.wmv,.ts,.m2ts,.flv,.webm,.m4v" class="hidden" />
+          </div>
+          <div class="sibling-list hidden" id="sibling-list"></div>
+          <div class="loaded-summary hidden" id="sub-loaded-summary"></div>
+        </div>
+      </div>
+
+      <div class="loader-footer hidden" id="loader-footer">
+        <button type="button" class="btn btn-primary" id="btn-enter-studio">進入同步校準工作區</button>
+      </div>
+    </section>
+
+    <!-- Main Studio Workspace -->
+    <main class="studio-workspace hidden" id="studio-workspace">
+      <!-- Left Stage: Engine Controls + Preview Player + Waveform Timeline -->
+      <div class="stage-left">
+        <!-- Alignment Engine Toolbar -->
+        <section class="engine-bar" aria-label="對齊引擎設定">
+          <div class="engine-row">
+            <div class="segmented" role="tablist" aria-label="對齊模式">
+              <button type="button" class="seg-btn active" data-engine="audio_vad">音訊人聲對齊 (免模型)</button>
+              <button type="button" class="seg-btn" data-engine="reference">內嵌 / 參考字幕比對</button>
+              <button type="button" class="seg-btn" data-engine="whisper">Whisper AI 語音對齊</button>
+            </div>
+
+            <button type="button" class="btn btn-primary" id="btn-run-align">
+              <span id="btn-run-align-text">一鍵智慧對齊</span>
+            </button>
+          </div>
+
+          <div class="engine-options" id="engine-options">
+            <!-- Audio VAD options -->
+            <div class="opt-group" id="opts-audio_vad">
+              <label class="field-inline">
+                <span>音軌</span>
+                <select id="select-audio-track" class="select-sm"></select>
+              </label>
+              <label class="check-inline">
+                <input type="checkbox" id="chk-detect-fps" checked />
+                <span>偵測 FPS 速度漂移 (23.976/24/25)</span>
+              </label>
+              <label class="check-inline">
+                <input type="checkbox" id="chk-detect-cuts" checked />
+                <span>偵測剪輯版本斷點 (Cut)</span>
+              </label>
+            </div>
+
+            <!-- Reference Sub options -->
+            <div class="opt-group hidden" id="opts-reference">
+              <label class="field-inline">
+                <span>對齊基準</span>
+                <select id="select-ref-source" class="select-sm"></select>
+              </label>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-upload-ref">載入外掛參考字幕</button>
+              <input type="file" id="input-ref-file" accept=".srt,.ass,.ssa,.vtt" class="hidden" />
+              <label class="check-inline">
+                <input type="checkbox" id="chk-ref-fps" checked />
+                <span>偵測 FPS 漂移</span>
+              </label>
+              <label class="check-inline">
+                <input type="checkbox" id="chk-ref-cuts" checked />
+                <span>偵測分段斷點</span>
+              </label>
+            </div>
+
+            <!-- Whisper AI options -->
+            <div class="opt-group hidden" id="opts-whisper">
+              <span class="whisper-status" id="whisper-status-text">檢查中…</span>
+              <label class="field-inline">
+                <span>掃描</span>
+                <select id="select-whisper-scan" class="select-sm">
+                  <option value="quick">極速 AI 錨點採樣 (~20秒)</option>
+                  <option value="full">全片 AI 語音掃描 (最高精度)</option>
+                </select>
+              </label>
+              <label class="field-inline">
+                <span>模型</span>
+                <select id="select-whisper-model" class="select-sm">
+                  <option value="tiny">tiny (極速)</option>
+                  <option value="base">base (均衡)</option>
+                  <option value="small">small (高準度)</option>
+                </select>
+              </label>
+              <label class="field-inline">
+                <span>片源語音</span>
+                <select id="select-whisper-lang" class="select-sm">
+                  <option value="auto">自動偵測</option>
+                  <option value="en">英語</option>
+                  <option value="zh">中文 / 國語</option>
+                  <option value="ja">日語</option>
+                  <option value="ko">韓語</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="progress-bar-wrap hidden" id="align-progress-wrap">
+            <div class="progress-track">
+              <div class="progress-fill" id="align-progress-fill" style="width: 0%"></div>
+            </div>
+            <span class="progress-label" id="align-progress-label">處理中…</span>
+          </div>
+        </section>
+
+        <!-- Video / Audio Preview Stage -->
+        <section class="preview-stage" aria-label="預覽播放器">
+          <div class="viewport">
+            <video id="preview-video" class="preview-media" playsinline></video>
+            <audio id="preview-audio" class="hidden"></audio>
+            <div class="viewport-placeholder" id="viewport-placeholder">
+              <div class="vp-title" id="vp-placeholder-title">點擊任意字幕或按下播放，即可即時預覽對齊效果</div>
+              <div class="vp-sub" id="vp-placeholder-sub">支援 MKV / HEVC / AC3 / DTS 自動片段轉碼試聽</div>
+            </div>
+            <div class="subtitle-overlay" id="subtitle-overlay" aria-live="polite"></div>
+          </div>
+
+          <div class="transport-bar">
+            <div class="transport-left">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-play-toggle" title="播放 / 暫停 (Space)">▶ 播放片段</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-jump-prev" title="上一句 (↑)">↑</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-jump-next" title="下一句 (↓)">↓</button>
+              <span class="timecode-readout" id="playhead-readout">00:00:00.000</span>
+            </div>
+
+            <div class="transport-center">
+              <div class="segmented segmented-sm">
+                <button type="button" class="seg-btn active" id="btn-mode-audio" data-preview="wav" title="15ms 極速純音訊片段">極速試聽</button>
+                <button type="button" class="seg-btn" id="btn-mode-video" data-preview="mp4" title="影片畫面與音訊同步預覽">畫面預覽</button>
+              </div>
+              <select id="select-playback-rate" class="select-sm" title="預覽倍速">
+                <option value="0.75">0.75x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.25">1.25x</option>
+              </select>
+            </div>
+
+            <div class="transport-right">
+              <button type="button" class="btn btn-accent-outline btn-sm" id="btn-snap-anchor" title="將目前選取字幕對齊到播放頭位置並鎖定為錨點 (M)">
+                對齊播放位置設為錨點
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Interactive Waveform & Timeline -->
+        <section class="waveform-stage" aria-label="互動式波形時間軸">
+          <div class="waveform-toolbar">
+            <div class="wf-tools-left">
+              <span class="wf-label">拖曳字幕方塊作用範圍：</span>
+              <div class="segmented segmented-sm" id="drag-scope-group">
+                <button type="button" class="seg-btn active" data-scope="all">平移全部</button>
+                <button type="button" class="seg-btn" data-scope="from_here">此行起往後</button>
+                <button type="button" class="seg-btn" data-scope="single">僅此單行</button>
+              </div>
+            </div>
+            <div class="wf-tools-right">
+              <label class="field-inline">
+                <span>縮放</span>
+                <input type="range" id="waveform-zoom" min="6000" max="45000" step="1000" value="16000" />
+              </label>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-nudge-left" title="全部提前 100ms (←)">-100ms</button>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-nudge-right" title="全部延後 100ms (→)">+100ms</button>
+            </div>
+          </div>
+
+          <div class="waveform-canvas-wrap" id="waveform-wrap">
+            <canvas id="waveform-canvas"></canvas>
+          </div>
+
+          <div class="scrubber-row">
+            <span class="scrub-time" id="scrub-start">00:00</span>
+            <input type="range" id="timeline-scrubber" class="timeline-scrubber" min="0" max="100000" value="0" />
+            <span class="scrub-time" id="scrub-end">00:00</span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Inspector Panel -->
+      <aside class="inspector-right">
+        <div class="inspector-tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="cues">字幕列表</button>
+          <button type="button" class="tab-btn" data-tab="manual">微調與錨點</button>
+          <button type="button" class="tab-btn" data-tab="diagnostics">診斷與分段</button>
+        </div>
+
+        <!-- Tab 1: Cues -->
+        <div class="tab-panel active" id="tab-cues">
+          <div class="cue-filter-bar">
+            <input type="search" id="cue-search" class="input-sm" placeholder="搜尋字幕內容或行號…" />
+            <select id="cue-filter" class="select-sm">
+              <option value="all">全部字幕</option>
+              <option value="dialogue">僅對話行</option>
+              <option value="shifted">已大幅移動</option>
+            </select>
+          </div>
+          <div class="cue-list" id="cue-list"></div>
+        </div>
+
+        <!-- Tab 2: Manual & Anchors -->
+        <div class="tab-panel hidden" id="tab-manual">
+          <div class="inspector-section">
+            <h3>快速時間平移</h3>
+            <div class="nudge-scope-row">
+              <label class="check-inline">
+                <input type="radio" name="manual-scope" value="all" checked />
+                <span>套用到全部字幕</span>
+              </label>
+              <label class="check-inline">
+                <input type="radio" name="manual-scope" value="from_here" />
+                <span>僅從目前選取行 (#<span id="manual-selected-idx">1</span>) 起往後</span>
+              </label>
+            </div>
+            <div class="nudge-grid">
+              <button type="button" class="btn btn-secondary btn-sm nudge-btn" data-ms="-2000">-2.0s</button>
+              <button type="button" class="btn btn-secondary btn-sm nudge-btn" data-ms="-500">-500ms</button>
+              <button type="button" class="btn btn-secondary btn-sm nudge-btn" data-ms="-100">-100ms</button>
+              <button type="button" class="btn btn-secondary btn-sm nudge-btn" data-ms="-50">-50ms</button>
+              <button type="button" class="btn btn-secondary btn-sm nudge-btn" data-ms="50">+50ms</button>
+              <button type="button" class="btn btn-secondary btn-sm nudge-btn" data-ms="100">+100ms</button>
+              <button type="button" class="btn btn-secondary btn-sm nudge-btn" data-ms="500">+500ms</button>
+              <button type="button" class="btn btn-secondary btn-sm nudge-btn" data-ms="2000">+2.0s</button>
+            </div>
+            <div class="custom-shift-row">
+              <input type="number" id="input-custom-ms" class="input-sm" placeholder="自訂毫秒 (如 -1250)" step="50" />
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-custom-ms">套用平移</button>
+            </div>
+          </div>
+
+          <div class="inspector-section">
+            <h3>FPS 幀率速度轉換</h3>
+            <div class="fps-row">
+              <select id="select-fps-preset" class="select-sm"></select>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-apply-fps">套用倍速</button>
+            </div>
+          </div>
+
+          <div class="inspector-section">
+            <div class="section-head">
+              <h3>多錨點精準鎖定</h3>
+              <button type="button" class="btn btn-ghost btn-xs" id="btn-clear-anchors">清空錨點</button>
+            </div>
+            <p class="section-desc">
+              1 點 = 固定平移；2 點 = 自動解出 FPS 速度漂移；3 點以上 = 支援片中剪輯斷點。點擊「設為錨點」或在下方管理：
+            </p>
+            <div class="anchor-mode-row">
+              <label class="check-inline">
+                <input type="radio" name="anchor-mode" value="linear_fit" checked />
+                <span>線性擬合 (FPS/抗手抖)</span>
+              </label>
+              <label class="check-inline">
+                <input type="radio" name="anchor-mode" value="piecewise" />
+                <span>分段精準內插 (鎖死每點)</span>
+              </label>
+            </div>
+            <div class="anchor-list" id="anchor-list">
+              <div class="empty-note">尚未設定錨點。選取任意字幕並試聽後，點擊「對齊播放位置設為錨點」。</div>
+            </div>
+          </div>
+
+          <div class="inspector-section">
+            <h3>時間軸清理</h3>
+            <div class="hygiene-actions">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-fix-overlaps">修復重疊與過短行</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-orig">重設回原始時間軸</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Diagnostics & Segments -->
+        <div class="tab-panel hidden" id="tab-diagnostics">
+          <div class="inspector-section" id="diag-summary-box">
+            <h3>校準診斷報告</h3>
+            <div class="diag-empty">執行自動對齊或手動錨點校準後，此處會顯示準確度指標、偵測到的 FPS 比例與分段剪輯資訊。</div>
+          </div>
+
+          <div class="inspector-section">
+            <h3>字幕健康與編碼</h3>
+            <div class="kv-grid" id="hygiene-kv"></div>
+          </div>
+
+          <div class="inspector-section">
+            <h3>分段區間微調 (Segments)</h3>
+            <div id="segment-list" class="segment-list">
+              <div class="empty-note">目前尚未產生分段列表。</div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Local Filesystem Browser Modal -->
+  <div class="modal-backdrop hidden" id="modal-fs">
+    <div class="modal-panel modal-lg" role="dialog" aria-modal="true" aria-labelledby="fs-modal-title">
+      <div class="modal-header">
+        <h2 id="fs-modal-title">瀏覽本機檔案</h2>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close="modal-fs">關閉</button>
+      </div>
+      <div class="fs-layout">
+        <div class="fs-roots" id="fs-roots"></div>
+        <div class="fs-main">
+          <div class="fs-pathbar">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-fs-up">上一層</button>
+            <input type="text" id="fs-current-path" class="input-sm" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-fs-go">前往</button>
+          </div>
+          <div class="fs-entries" id="fs-entries"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Modal -->
+  <div class="modal-backdrop hidden" id="modal-export">
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
+      <div class="modal-header">
+        <h2 id="export-modal-title">匯出校正後中文字幕</h2>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close="modal-export">關閉</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-field">
+          <label for="export-format">輸出格式</label>
+          <select id="export-format" class="input-sm">
+            <option value="original">保持原始格式 (推薦)</option>
+            <option value="srt">SubRip (.srt)</option>
+            <option value="ass">ASS 特效字幕 (.ass)</option>
+            <option value="vtt">WebVTT (.vtt)</option>
+          </select>
+        </div>
+
+        <div class="form-field">
+          <label for="export-encoding">文字編碼</label>
+          <select id="export-encoding" class="input-sm">
+            <option value="utf-8">UTF-8 (現代播放器通用推薦)</option>
+            <option value="utf-8-sig">UTF-8 with BOM (Windows PotPlayer / 舊系統相容)</option>
+            <option value="big5">Big5 (傳統繁體相容)</option>
+            <option value="gb18030">GB18030 (傳統簡體相容)</option>
+          </select>
+        </div>
+
+        <label class="check-inline">
+          <input type="checkbox" id="export-preserve-tags" checked />
+          <span>保留 ASS 樣式特效與時間軸標籤</span>
+        </label>
+
+        <div class="form-field">
+          <label for="export-save-path">儲存到本機路徑 (通常與電影同名同資料夾)</label>
+          <div class="path-pick-row">
+            <input type="text" id="export-save-path" class="input-sm" />
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-export-pick">選擇</button>
+          </div>
+          <label class="check-inline">
+            <input type="checkbox" id="export-backup" checked />
+            <span>覆蓋舊檔時自動建立 .bak 備份</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-export-download">瀏覽器下載</button>
+        <button type="button" class="btn btn-primary" id="btn-export-save">直接寫入檔案</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shortcuts Help Modal -->
+  <div class="modal-backdrop hidden" id="modal-shortcuts">
+    <div class="modal-panel" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h2>鍵盤快捷鍵</h2>
+        <button type="button" class="btn btn-ghost btn-sm modal-close" data-close="modal-shortcuts">關閉</button>
+      </div>
+      <div class="modal-body shortcuts-list">
+        <div class="shortcut-item"><kbd>Space</kbd><span>播放 / 暫停預覽片段</span></div>
+        <div class="shortcut-item"><kbd>↑</kbd> / <kbd>↓</kbd><span>跳至上一句 / 下一句字幕並預覽</span></div>
+        <div class="shortcut-item"><kbd>←</kbd> / <kbd>→</kbd><span>全部字幕提前 / 延後 100 ms</span></div>
+        <div class="shortcut-item"><kbd>Shift + ←</kbd> / <kbd>→</kbd><span>全部字幕提前 / 延後 500 ms</span></div>
+        <div class="shortcut-item"><kbd>M</kbd><span>將選取字幕對齊目前播放頭並鎖定為錨點</span></div>
+        <div class="shortcut-item"><kbd>Ctrl + Z</kbd> / <kbd>Ctrl + Y</kbd><span>復原 / 重做操作</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notice -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

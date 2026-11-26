@@ -1,0 +1,43 @@
+# Maintainer: SubAlign Contributors
+pkgname=subalign
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Cross-platform subtitle timeline synchronization studio (DSP VAD, embedded tracks, optional Whisper AI, waveform UI)"
+arch=('any')
+url="https://github.com/marker1111014/subalign"
+license=('MIT')
+depends=(
+  'python>=3.10'
+  'python-av'
+  'python-fastapi'
+  'python-numpy'
+  'python-multipart'
+  'uvicorn'
+)
+optdepends=(
+  'zenity: GTK native file picker dialog'
+  'kdialog: KDE Plasma native file picker dialog'
+  'tk: Fallback Tkinter file picker dialog'
+  'chromium: Standalone --app window mode'
+  'python-faster-whisper: Optional local Whisper AI speech alignment'
+)
+makedepends=(
+  'python-build'
+  'python-hatchling'
+  'python-installer'
+  'python-wheel'
+)
+source=("$pkgname-$pkgver.tar.gz::https://github.com/marker1111014/subalign/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 packaging/arch/subalign.desktop "$pkgdir/usr/share/applications/subalign.desktop"
+  install -Dm644 packaging/arch/subalign.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/subalign.svg"
+}

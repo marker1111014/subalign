@@ -1,0 +1,221 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag name (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install and run tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pytest -v
+
+  build-windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install . pyinstaller
+
+      - name: Build Windows single-file executable
+        run: pyinstaller packaging\windows\subalign.spec --clean --noconfirm
+
+      - name: Smoke test SubAlign.exe
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath "dist\SubAlign.exe" -ArgumentList "--no-open", "--port", "19123" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 45; $i++) {
+            try {
+              $caps = Invoke-WebRequest -Uri "http://127.0.0.1:19123/api/capabilities" -UseBasicParsing -TimeoutSec 2
+              $homeResp = Invoke-WebRequest -Uri "http://127.0.0.1:19123/" -UseBasicParsing -TimeoutSec 2
+              if ($caps.StatusCode -eq 200 -and $caps.Content -match "fps_presets" -and $homeResp.StatusCode -eq 200 -and $homeResp.Content -match "SubAlign") {
+                $ok = $true
+                break
+              }
+            } catch {
+              Start-Sleep -Milliseconds 500
+            }
+          }
+          if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          if (-not $ok) { throw "Windows SubAlign.exe smoke test failed!" }
+          Copy-Item "dist\SubAlign.exe" "SubAlign-windows-x64.exe"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: SubAlign-windows-x64.exe
+
+  build-linux:
+    needs: test
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install . pyinstaller
+
+      - name: Build portable Linux x86_64 executable
+        run: pyinstaller packaging/windows/subalign.spec --clean --noconfirm
+
+      - name: Smoke test & package Linux binary
+        run: |
+          ./dist/SubAlign --no-open --port 19123 &
+          APP_PID=$!
+          OK=0
+          for i in $(seq 1 45); do
+            if curl -sf http://127.0.0.1:19123/api/capabilities | grep -q "fps_presets" && \
+               curl -sf http://127.0.0.1:19123/ | grep -q "SubAlign"; then
+              OK=1
+              break
+            fi
+            sleep 0.5
+          done
+          kill "$APP_PID" || true
+          wait "$APP_PID" || true
+          test "$OK" -eq 1
+
+          mkdir -p dist-linux
+          cp dist/SubAlign dist-linux/SubAlign
+          cp packaging/arch/subalign.desktop dist-linux/subalign.desktop
+          cp packaging/arch/subalign.svg dist-linux/subalign.svg
+          chmod +x dist-linux/SubAlign
+          tar -czf SubAlign-linux-x86_64.tar.gz -C dist-linux .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-bin
+          path: SubAlign-linux-x86_64.tar.gz
+
+  build-arch:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine package version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag_name }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          PKGVER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "pkgver=${PKGVER}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & verify Arch Linux .pkg.tar.zst in archlinux container
+        run: |
+          PKGVER="${{ steps.ver.outputs.pkgver }}"
+          git archive --format=tar.gz --prefix="subalign-${PKGVER}/" -o "subalign-${PKGVER}.tar.gz" HEAD
+          mkdir -p dist-arch
+          docker run --rm -v "$PWD:/work" -e PKGVER="$PKGVER" archlinux:base-devel bash -euxc '
+            pacman -Syu --noconfirm --needed \
+              base-devel python python-av python-fastapi python-numpy \
+              python-multipart uvicorn python-build python-hatchling \
+              python-installer python-wheel
+            useradd -m builder
+            mkdir -p /home/builder/pkg
+            cp "/work/subalign-${PKGVER}.tar.gz" /home/builder/pkg/
+            cp /work/packaging/arch/PKGBUILD /home/builder/pkg/PKGBUILD
+            sed -i "s/^pkgver=.*/pkgver=${PKGVER}/" /home/builder/pkg/PKGBUILD
+            sed -i "s|^source=.*|source=(\"\$pkgname-\$pkgver.tar.gz\")|" /home/builder/pkg/PKGBUILD
+            chown -R builder:builder /home/builder/pkg
+            su - builder -c "cd /home/builder/pkg && makepkg -f --noconfirm"
+            pacman -U --noconfirm /home/builder/pkg/*.pkg.tar.zst
+            subalign --no-open --port 19123 &
+            APP_PID=$!
+            OK=0
+            for i in $(seq 1 30); do
+              if python -c "import urllib.request; r = urllib.request.urlopen(\"http://127.0.0.1:19123/api/capabilities\").read().decode(); assert \"fps_presets\" in r"; then
+                OK=1
+                break
+              fi
+              sleep 0.5
+            done
+            kill "$APP_PID" || true
+            wait "$APP_PID" || true
+            test "$OK" -eq 1
+            cp /home/builder/pkg/*.pkg.tar.zst /work/dist-arch/
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch-pkg
+          path: dist-arch/*.pkg.tar.zst
+
+  publish-release:
+    needs: [build-windows, build-linux, build-arch]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Determine release tag
+        id: rel
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tag=${{ github.event.inputs.tag_name }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag_name }}
+          name: "SubAlign ${{ steps.rel.outputs.tag_name }}"
+          generate_release_notes: true
+          files: release-assets/*
+          body: |
+            ## SubAlign 影韻字幕校準 ${{ steps.rel.outputs.tag_name }}
+
+            ### 下載與安裝說明
+
+            - **Windows (免安裝單一執行檔)**：下載 `SubAlign-windows-x64.exe` 直接雙擊執行（可將影片／字幕直接拖放到畫面中使用）。
+            - **Arch Linux (原生 pacman 套件)**：下載 `subalign-*.pkg.tar.zst` 後執行：
+              ```bash
+              sudo pacman -U subalign-*.pkg.tar.zst
+              ```
+            - **通用 Linux / Arch Portable (免依賴單一執行檔)**：下載 `SubAlign-linux-x86_64.tar.gz` 解壓後執行 `./SubAlign`。

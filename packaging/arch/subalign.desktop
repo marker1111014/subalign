@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=SubAlign 影韻字幕校準
+Comment=電影與中文字幕時間軸精準同步工具
+Exec=subalign %F
+Icon=subalign
+Terminal=false
+Type=Application
+Categories=AudioVideo;AudioVideoEditing;Utility;
+MimeType=video/x-matroska;video/mp4;video/x-msvideo;video/quicktime;application/x-subrip;text/x-ssa;text/vtt;
+StartupNotify=true
