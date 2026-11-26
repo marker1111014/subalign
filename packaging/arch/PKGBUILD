@@ -11,7 +11,7 @@ depends=(
   'python-av'
   'python-fastapi'
   'python-numpy'
-  'python-multipart'
+  'python-python-multipart'
   'uvicorn'
 )
 optdepends=(

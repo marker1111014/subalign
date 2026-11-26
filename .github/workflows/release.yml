@@ -151,7 +151,7 @@ jobs:
           docker run --rm -v "$PWD:/work" -e PKGVER="$PKGVER" archlinux:base-devel bash -euxc '
             pacman -Syu --noconfirm --needed \
               base-devel python python-av python-fastapi python-numpy \
-              python-multipart uvicorn python-build python-hatchling \
+              python-python-multipart uvicorn python-build python-hatchling \
               python-installer python-wheel
             useradd -m builder
             mkdir -p /home/builder/pkg
@@ -166,7 +166,7 @@ jobs:
             APP_PID=$!
             OK=0
             for i in $(seq 1 30); do
-              if python -c "import urllib.request; r = urllib.request.urlopen(\"http://127.0.0.1:19123/api/capabilities\").read().decode(); assert \"fps_presets\" in r"; then
+              if python -c "import urllib.request; r = urllib.request.urlopen(\"http://127.0.0.1:19123/api/capabilities\").read().decode(); assert \"fps_presets\" in r" 2>/dev/null; then
                 OK=1
                 break
               fi
